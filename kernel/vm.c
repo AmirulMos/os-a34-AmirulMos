@@ -489,3 +489,62 @@ ismapped(pagetable_t pagetable, uint64 va)
   }
   return 0;
 }
+static void
+vmprintwalk(pagetable_t pt, int level, uint64 base)
+{
+  for (int i = 0; i < 512; i++) {
+    pte_t pte = pt[i];
+
+    if (!(pte & PTE_V))
+      continue;
+
+    uint64 va = base + ((uint64)i << (12 + 9 * level));
+    uint64 pa = PTE2PA(pte);
+
+    if (va >= MAXVA - 2 * PGSIZE)
+      continue;
+
+    for (int j = 0; j < 3 - level; j++)
+      printk("| ");
+
+    printk("%d va=0x%016lx pte=0x%016lx pa=0x%016lx",
+           i, va, pte, pa);
+
+    if (pte & (PTE_R | PTE_W | PTE_X)) {
+      printk(" %c%c%c%c\n",
+             (pte & PTE_R) ? 'R' : '-',
+             (pte & PTE_W) ? 'W' : '-',
+             (pte & PTE_X) ? 'X' : '-',
+             (pte & PTE_U) ? 'U' : '-');
+    } else {
+      printk("\n");
+
+      if (level > 0)
+        vmprintwalk((pagetable_t)pa, level - 1, va);
+    }
+  }
+}
+
+void
+vmprint(pagetable_t pt)
+{
+  printk("root 0x%016lx\n", (uint64)pt);
+  vmprintwalk(pt, 2, 0);
+}
+uint64
+countptpages(pagetable_t pt)
+{
+  uint64 count = 1;
+
+  for (int i = 0; i < 512; i++) {
+    pte_t pte = pt[i];
+
+    if ((pte & PTE_V) &&
+        !(pte & (PTE_R | PTE_W | PTE_X))) {
+      count += countptpages((pagetable_t)PTE2PA(pte));
+    }
+  }
+
+  return count;
+}
+
